@@ -9,19 +9,21 @@ from Removeab import remove_abnormal
 from measure import measure_spot_features
 from visualize_one_spot_features import visualize_one_spot_features
 from calibrate_scale import calibrate_scale
+from halo_removal import spot_contour_from_polar_grad
 
 outputPath = str
 outputPath = "data/test"
-p = str
+p_order = "e"
 
 # load image 
-img = cv2.imread("data/raw/a.jpg")
+img = cv2.imread(f"data/raw/{p_order}.jpg")
 gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-gray = cv2.GaussianBlur(gray, (13, 13), 0)
+gray_blur = cv2.GaussianBlur(gray, (11, 11), 0)
+cv2.imwrite(outputPath + f"/gray_blur_{p_order}.jpg", gray_blur)
 
 # Scharr 
-sx = cv2.Scharr(gray, ddepth=cv2.CV_32F, dx=1, dy=0)
-sy = cv2.Scharr(gray, ddepth=cv2.CV_32F, dx=0, dy=1)
+sx = cv2.Scharr(gray_blur, ddepth=cv2.CV_32F, dx=1, dy=0)
+sy = cv2.Scharr(gray_blur, ddepth=cv2.CV_32F, dx=0, dy=1)
 sch_mag = cv2.magnitude(sx, sy)
 sch_mag_u8 = cv2.normalize(sch_mag, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
 
@@ -31,23 +33,25 @@ _, sch_binary = cv2.threshold(sch_mag_u8, 20, 255, cv2.THRESH_BINARY)
 # fill holes
 sch_filled = binary_fill_holes(sch_binary // 255).astype(np.uint8) * 255
 
+# scale detection and calibration
 # remove bottom right rectangle
 sch_no_rect = remove_bottom_right_rectangle(sch_filled, bottom_fraction=0.4, right_fraction=0.4, area_fraction_min=0.001)
 rect = sch_filled - sch_no_rect
 
 # calibrate scale
-scale_val, bar_width = calibrate_scale(img, rect)
+scale_val, bar_width = calibrate_scale(img, rect, p_order=p_order)
 print(f"Scale value: {scale_val}, Bar width: {bar_width}")
 
-#distance transform
+# center detection
+# distance transform
 dist_transform = cv2.distanceTransform(sch_no_rect, cv2.DIST_L2, 5)
 
-#peaks
+# peaks
 mx = cv2.dilate(dist_transform, np.ones((5, 5), dtype=np.uint8))
 peaks = (dist_transform == mx) & (dist_transform > 0)
 peaks_u8 = (peaks.astype(np.uint8)) * 255
 
-#merge
+# merge
 peaks_merged = cv2.dilate(peaks_u8, np.ones((15, 15), dtype=np.uint8))
 num, labels, stats, centroids = cv2.connectedComponentsWithStats(peaks_merged, connectivity=8)
 '''vis = cv2.cvtColor(sch_no_rect, cv2.COLOR_GRAY2BGR)
@@ -57,21 +61,15 @@ for i in range(1, num):  # skip background 0
     cv2.circle(vis, (int(cx), int(cy)), 2, (0, 0, 255), -1)
 
 cv2.imwrite(outputPath + "/centroids_vis.jpg", vis)'''
-kept = remove_abnormal(sch_no_rect, dist_transform, centroids, pad=0, r_min=2, r_max=200, score_thr=0.55, r_search=1)
-vis = cv2.cvtColor(sch_no_rect, cv2.COLOR_GRAY2BGR)
+kept_centroids = remove_abnormal(sch_no_rect, dist_transform, centroids, pad=0, r_min=2, r_max=200, score_thr=0.55, r_search=1) # detected centers after removing abnormal ones
 
-for i in range(len(kept)):
-    cx, cy = kept[i]
-    cv2.circle(img, (int(cx), int(cy)), 2, (0, 0, 255), -1)
+# halo removal and feature measurement
+pts_xys, r_thetas = spot_contour_from_polar_grad(gray_blur, dist_transform, kept_centroids, n_theta=360, r_lo_frac=0.65, r_hi_frac=0.9, smooth_theta_ksize=9, lam=0.25)
+for pts_xy in pts_xys:
+    edge = pts_xy.astype(np.int32)
+    cv2.polylines(img, [edge], isClosed=True, color=(0, 0, 255), thickness=1)
 
-cv2.imwrite(outputPath + "/centroids_vis.jpg", img)
-
-#measure
-features = measure_spot_features(sch_no_rect, dist_transform, kept)
-
-#visualize
-p = outputPath + "/spot_0_features.jpg"
-visualize_one_spot_features(sch_no_rect, dist_transform, kept, p, spot_index=50, pad=4, min_area=30)
+cv2.imwrite(outputPath + f"/removed_halo_{p_order}.jpg", img)
 
 
 

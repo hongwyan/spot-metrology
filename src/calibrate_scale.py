@@ -8,6 +8,7 @@ import re
 def calibrate_scale(img: np.ndarray, 
                     rect: np.ndarray, 
                     min_area: int = 50, 
+                    p_order: str = "a",
                     ) :
     num, labels, stats, _ = cv2.connectedComponentsWithStats(rect, connectivity=8)   
     if num <= 1:
@@ -43,7 +44,7 @@ def calibrate_scale(img: np.ndarray,
         raise ValueError("No bar found in the rectangle image.")
     bar_x, bar_y, bar_w, bar_h, bar_area = stats_roi[bar]
     cv2.line(roi, (bar_x, bar_y), (bar_x + bar_w, bar_y), (0, 255, 0), 2)
-    cv2.imwrite("data/test/calibrated_scale.jpg", roi)
+    cv2.imwrite(f"data/test/calibrated_scale_{p_order}.jpg", roi)
 
 
     # OCR to read the scale text    
