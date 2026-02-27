@@ -11,6 +11,7 @@ def spot_contour_from_polar_grad(
     r_hi_frac: float = 0.9,
     smooth_theta_ksize: int = 9,
     lam: float = 0.05,
+    delta: float = 0.1,
 ):
     """
     returns:
@@ -44,9 +45,19 @@ def spot_contour_from_polar_grad(
 
         score = band + lam*r_norm
 
-
         r_idx = np.argmax(score, axis=0) + r_low
-        r_theta = r_idx.astype(np.float32)
+        r_theta = r_idx.astype(np.int64)
+
+        hist = np.bincount(r_theta - r_low, minlength=r_high - r_low + 1)
+        r0 = np.argmax(hist) + r_low
+        delta_r = int(round(delta * r_max))
+        band0 = g_norm[r0 - delta_r:min(r0 + delta_r, r_max), :]
+        r_norm0 = np.arange(r0 - delta_r, min(r0 + delta_r, r_max), dtype=np.float32)[:, None] / (r_max + 1e-8)
+        score0 = band0 + lam*r_norm0
+        if score0.shape[0] == 0:
+            r_theta = np.full(n_theta, r0, dtype=np.int64)
+        else:
+            r_theta = np.argmax(score0, axis=0) + (r0 - delta_r)
 
         if smooth_theta_ksize and smooth_theta_ksize >= 3 and smooth_theta_ksize % 2 == 1:
             k = smooth_theta_ksize
@@ -63,8 +74,3 @@ def spot_contour_from_polar_grad(
         r_thetas.append(r_theta)
 
     return pts_xys, r_thetas
-
-
-
-
-
